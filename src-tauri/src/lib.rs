@@ -183,7 +183,13 @@ fn save_custom_devices(
 
 #[tauri::command(rename_all = "camelCase")]
 async fn pick_output_dir(app: AppHandle) -> Result<Option<String>, String> {
-    let selected = app.dialog().file().blocking_pick_folder();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |folder| {
+        let _ = tx.send(folder);
+    });
+    let selected = rx
+        .await
+        .map_err(|_| "Folder picker dialog closed unexpectedly".to_string())?;
     match selected {
         Some(file_path) => {
             let path_buf: PathBuf = file_path
@@ -236,7 +242,13 @@ fn delete_capture(app: AppHandle, id: String) -> Result<Vec<CaptureItem>, String
 
 #[tauri::command(rename_all = "camelCase")]
 async fn pick_project_dir(app: AppHandle) -> Result<Option<String>, String> {
-    let selected = app.dialog().file().blocking_pick_folder();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |folder| {
+        let _ = tx.send(folder);
+    });
+    let selected = rx
+        .await
+        .map_err(|_| "Folder picker dialog closed unexpectedly".to_string())?;
     match selected {
         Some(file_path) => {
             let path_buf: PathBuf = file_path
@@ -346,9 +358,32 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(ViewportState::default())
         .manage(SidecarManager::default())
         .manage(RunnerManager::default())
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Resized(size) => {
+                if window.label() == "main" {
+                    if let Some(main_wv) = window.app_handle().get_webview("main") {
+                        let _ = main_wv.set_size(*size);
+                    }
+                }
+            }
+            tauri::WindowEvent::CloseRequested { .. } => {
+                if window.label() == "main" {
+                    let app = window.app_handle();
+                    app.state::<SidecarManager>().shutdown();
+                    app.state::<RunnerManager>().shutdown();
+                    if let Some(vp) = app.get_webview("viewport") {
+                        let _ = vp.close();
+                    }
+                    app.exit(0);
+                }
+            }
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![
             sync_viewport_webview,
             navigate_viewport,

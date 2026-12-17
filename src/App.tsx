@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { check, Update } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 import { DEVICE_PRESETS } from "./data/presets";
 import { TopBar, TopBarOverlay } from "./components/TopBar";
 import { DeviceBar } from "./components/DeviceBar";
@@ -13,6 +15,7 @@ import {
   getAppData,
   goBackViewport,
   goForwardViewport,
+  isTauriRuntime,
   listenRunnerEvents,
   navigateViewport,
   openPath,
@@ -40,7 +43,7 @@ import {
 } from "./types/device";
 
 export const App: React.FC = () => {
-  const [url, setUrl] = useState("http://localhost:5173");
+  const [url, setUrl] = useState("https://example.com");
   const [activeDeviceId, setActiveDeviceId] = useState(DEVICE_PRESETS[0].id);
   const [isRotated, setIsRotated] = useState(false);
   const [colorScheme, setColorScheme] = useState<ColorScheme>("dark");
@@ -77,6 +80,13 @@ export const App: React.FC = () => {
   const [runnerLogs, setRunnerLogs] = useState<string[]>([]);
   const [isRunnerBusy, setIsRunnerBusy] = useState(false);
   const [isTunnelBusy, setIsTunnelBusy] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<Update | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [isInstallingUpdate, setIsInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [updateStatusNotice, setUpdateStatusNotice] = useState<string | null>(
+    null
+  );
   const urlInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -437,6 +447,71 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const handleCheckUpdates = useCallback(async (silent = false) => {
+    if (!isTauriRuntime()) {
+      if (!silent) {
+        setUpdateStatusNotice("Up to date");
+        window.setTimeout(() => setUpdateStatusNotice(null), 3500);
+      }
+      return;
+    }
+    setIsCheckingUpdate(true);
+    if (!silent) {
+      setUpdateStatusNotice(null);
+    }
+    try {
+      const update = await check();
+      if (update) {
+        setAvailableUpdate(update);
+      } else if (!silent) {
+        setUpdateStatusNotice("Up to date");
+        window.setTimeout(() => setUpdateStatusNotice(null), 3500);
+      }
+    } catch (err) {
+      if (!silent) {
+        setStatusError(`Update check failed: ${String(err)}`);
+      }
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  }, []);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!availableUpdate) return;
+    setIsInstallingUpdate(true);
+    setUpdateProgress(0);
+    setStatusError(null);
+    try {
+      let totalBytes = 0;
+      let downloadedBytes = 0;
+      await availableUpdate.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          totalBytes = event.data.contentLength ?? 0;
+          downloadedBytes = 0;
+          setUpdateProgress(0);
+        } else if (event.event === "Progress") {
+          downloadedBytes += event.data.chunkLength;
+          if (totalBytes > 0) {
+            setUpdateProgress(
+              Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
+            );
+          }
+        } else if (event.event === "Finished") {
+          setUpdateProgress(100);
+        }
+      });
+      await relaunch();
+    } catch (err) {
+      setStatusError(`Update install failed: ${String(err)}`);
+      setIsInstallingUpdate(false);
+      setUpdateProgress(null);
+    }
+  }, [availableUpdate]);
+
+  useEffect(() => {
+    void handleCheckUpdates(true);
+  }, [handleCheckUpdates]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -500,6 +575,9 @@ export const App: React.FC = () => {
           setIsGalleryOpen(false);
           setIsRunnerOpen((prev) => !prev);
         }}
+        updateAvailableVersion={availableUpdate?.version ?? null}
+        isCheckingUpdate={isCheckingUpdate}
+        onCheckUpdates={() => void handleCheckUpdates(false)}
         activeOverlay={topOverlay}
         onOverlayChange={(overlay) => {
           if (overlay !== null) {
@@ -544,6 +622,49 @@ export const App: React.FC = () => {
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {updateStatusNotice && !availableUpdate && (
+        <div className="status-banner" role="status">
+          <span>{updateStatusNotice}</span>
+          <button
+            type="button"
+            className="status-dismiss"
+            onClick={() => setUpdateStatusNotice(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {availableUpdate && (
+        <div className="update-banner" role="status">
+          <span>
+            Update available: <strong className="tabular-nums">v{availableUpdate.version}</strong>
+            {isInstallingUpdate && updateProgress !== null
+              ? ` — Downloading (${updateProgress}%)`
+              : ""}
+          </span>
+          <div className="update-banner-actions">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={isInstallingUpdate}
+              onClick={() => void handleInstallUpdate()}
+            >
+              {isInstallingUpdate ? "Updating..." : "Update & Restart"}
+            </button>
+            {!isInstallingUpdate && (
+              <button
+                type="button"
+                className="status-dismiss"
+                onClick={() => setAvailableUpdate(null)}
+              >
+                Later
+              </button>
+            )}
+          </div>
         </div>
       )}
 
