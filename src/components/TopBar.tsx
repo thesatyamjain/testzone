@@ -6,6 +6,8 @@ import {
   ArrowsClockwise,
   Camera,
   CaretDown,
+  CheckCircle,
+  DownloadSimple,
   FolderOpen,
   Globe,
   Images,
@@ -48,6 +50,9 @@ interface TopBarProps {
   isRunnerOpen: boolean;
   isRunnerRunning: boolean;
   onToggleRunner: () => void;
+  updateAvailableVersion: string | null;
+  isCheckingUpdate: boolean;
+  onCheckUpdates: () => void;
   activeOverlay: TopBarOverlay;
   onOverlayChange: (overlay: TopBarOverlay) => void;
   urlInputRef?: React.RefObject<HTMLInputElement>;
@@ -86,6 +91,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   isRunnerOpen,
   isRunnerRunning,
   onToggleRunner,
+  updateAvailableVersion,
+  isCheckingUpdate,
+  onCheckUpdates,
   activeOverlay,
   onOverlayChange,
   urlInputRef
@@ -406,6 +414,29 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          className={`icon-btn ${updateAvailableVersion ? "is-active" : ""}`}
+          onClick={onCheckUpdates}
+          disabled={isCheckingUpdate}
+          title={
+            updateAvailableVersion
+              ? `Update available: v${updateAvailableVersion}`
+              : isCheckingUpdate
+                ? "Checking for updates..."
+                : "Check for Updates"
+          }
+          aria-label="Check for Updates"
+        >
+          {updateAvailableVersion ? (
+            <DownloadSimple size={16} weight="bold" />
+          ) : isCheckingUpdate ? (
+            <ArrowsClockwise size={16} weight="bold" className="spin" />
+          ) : (
+            <CheckCircle size={16} weight="bold" />
+          )}
+        </button>
 
         <button
           type="button"
