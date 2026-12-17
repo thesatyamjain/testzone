@@ -79,8 +79,17 @@ pub fn sync_viewport(
             .get_window("main")
             .ok_or_else(|| "Main window not found".to_string())?;
 
+        let app_for_new_win = app.clone();
         let builder = WebviewBuilder::new(VIEWPORT_LABEL, WebviewUrl::External(parsed_url.clone()))
-            .user_agent(&user_agent);
+            .user_agent(&user_agent)
+            .on_new_window(move |target_url, _features| {
+                if matches!(target_url.scheme(), "http" | "https") {
+                    if let Some(vp) = app_for_new_win.get_webview(VIEWPORT_LABEL) {
+                        let _ = vp.navigate(target_url);
+                    }
+                }
+                tauri::webview::NewWindowResponse::Deny
+            });
 
         let created = main_window
             .add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w, h))
@@ -90,11 +99,18 @@ pub fn sync_viewport(
         created
     };
 
+    let zoom_scale = if device_width > 0 {
+        (w / (device_width as f64)).clamp(0.1, 1.0)
+    } else {
+        1.0
+    };
+
     apply_emulation(
         &webview,
         device_width,
         device_height,
         dpr,
+        zoom_scale,
         &user_agent,
         has_touch,
         &color_scheme,
@@ -169,6 +185,7 @@ fn apply_emulation(
     device_width: u32,
     device_height: u32,
     dpr: f64,
+    zoom_scale: f64,
     user_agent: &str,
     has_touch: bool,
     color_scheme: &str,
@@ -178,7 +195,7 @@ fn apply_emulation(
         "height": device_height,
         "deviceScaleFactor": dpr,
         "mobile": has_touch,
-        "scale": 1
+        "scale": zoom_scale
     })
     .to_string();
 
