@@ -13,6 +13,7 @@ import {
   Star,
   Sun,
   SlidersHorizontal,
+  TerminalWindow,
   Trash
 } from "@phosphor-icons/react";
 import { QUICK_LOCAL_URLS } from "../data/presets";
@@ -44,6 +45,9 @@ interface TopBarProps {
   captureCount: number;
   isGalleryOpen: boolean;
   onToggleGallery: () => void;
+  isRunnerOpen: boolean;
+  isRunnerRunning: boolean;
+  onToggleRunner: () => void;
   activeOverlay: TopBarOverlay;
   onOverlayChange: (overlay: TopBarOverlay) => void;
   urlInputRef?: React.RefObject<HTMLInputElement>;
@@ -79,6 +83,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   captureCount,
   isGalleryOpen,
   onToggleGallery,
+  isRunnerOpen,
+  isRunnerRunning,
+  onToggleRunner,
   activeOverlay,
   onOverlayChange,
   urlInputRef
@@ -399,6 +406,17 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          className={`gallery-toggle-btn ${isRunnerOpen ? "is-active" : ""}`}
+          onClick={onToggleRunner}
+          title="Toggle Project Runner"
+        >
+          <TerminalWindow size={16} weight="bold" />
+          <span>Runner</span>
+          {isRunnerRunning && <span className="live-dot" aria-label="Running" />}
+        </button>
 
         <button
           type="button"

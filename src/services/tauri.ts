@@ -1,11 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import {
   AppData,
   CaptureItem,
   CaptureMode,
   ColorScheme,
+  DetectedProject,
   DeviceProfile,
-  ImageFormat
+  ImageFormat,
+  RunnerEventPayload,
+  RunnerStatus,
+  TunnelProvider,
+  TunnelResult
 } from "../types/device";
 
 export interface SyncViewportArgs {
@@ -120,4 +126,98 @@ export async function openPath(path: string, reveal?: boolean): Promise<void> {
 export async function deleteCapture(id: string): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("delete_capture", { id });
+}
+
+export async function pickProjectDir(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string | null>("pick_project_dir");
+}
+
+export async function runnerDetectProject(
+  projectDir: string
+): Promise<DetectedProject> {
+  if (!isTauriRuntime()) {
+    return {
+      stack: "static",
+      command: "static-server",
+      args: [],
+      cwd: projectDir,
+      label: "Static HTML"
+    };
+  }
+  return invoke<DetectedProject>("runner_detect_project", { projectDir });
+}
+
+export async function runnerStartProject(
+  projectDir: string,
+  port?: number,
+  tunnelProvider?: TunnelProvider
+): Promise<RunnerStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      running: true,
+      projectDir,
+      stack: "static",
+      localUrl: `http://localhost:${port ?? 5173}`,
+      port: port ?? 5173,
+      tunnelUrl: null,
+      qrSvg: null,
+      logs: []
+    };
+  }
+  return invoke<RunnerStatus>("runner_start_project", {
+    projectDir,
+    port: port ?? null,
+    tunnelProvider: tunnelProvider ?? null
+  });
+}
+
+export async function runnerStopProject(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("runner_stop_project");
+}
+
+export async function runnerStartTunnel(
+  port: number,
+  provider: Exclude<TunnelProvider, "none">
+): Promise<TunnelResult> {
+  if (!isTauriRuntime()) {
+    return { publicUrl: "", qrSvg: "", provider };
+  }
+  return invoke<TunnelResult>("runner_start_tunnel", { port, provider });
+}
+
+export async function runnerStopTunnel(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("runner_stop_tunnel");
+}
+
+export async function runnerGenerateQr(url: string): Promise<{ qrSvg: string }> {
+  if (!isTauriRuntime()) return { qrSvg: "" };
+  return invoke<{ qrSvg: string }>("runner_generate_qr", { url });
+}
+
+export async function runnerGetStatus(): Promise<RunnerStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      running: false,
+      projectDir: null,
+      stack: null,
+      localUrl: null,
+      port: null,
+      tunnelUrl: null,
+      qrSvg: null,
+      logs: []
+    };
+  }
+  return invoke<RunnerStatus>("runner_get_status");
+}
+
+export async function listenRunnerEvents(
+  handler: (payload: RunnerEventPayload) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<RunnerEventPayload>("runner://event", (ev) => {
+    handler(ev.payload);
+  });
 }

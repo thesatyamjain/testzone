@@ -4,6 +4,7 @@ import { TopBar, TopBarOverlay } from "./components/TopBar";
 import { DeviceBar } from "./components/DeviceBar";
 import { ViewportCanvas } from "./components/ViewportCanvas";
 import { GalleryDrawer } from "./components/GalleryDrawer";
+import { RunnerDrawer } from "./components/RunnerDrawer";
 import {
   addHistory,
   captureScreenshot,
@@ -12,10 +13,18 @@ import {
   getAppData,
   goBackViewport,
   goForwardViewport,
+  listenRunnerEvents,
   navigateViewport,
   openPath,
   pickOutputDir,
+  pickProjectDir,
   reloadViewport,
+  runnerDetectProject,
+  runnerGetStatus,
+  runnerStartProject,
+  runnerStartTunnel,
+  runnerStopProject,
+  runnerStopTunnel,
   saveCustomDevices,
   saveFavorites
 } from "./services/tauri";
@@ -23,8 +32,11 @@ import {
   CaptureItem,
   CaptureMode,
   ColorScheme,
+  DetectedProject,
   DeviceProfile,
-  ImageFormat
+  ImageFormat,
+  RunnerStatus,
+  TunnelProvider
 } from "./types/device";
 
 export const App: React.FC = () => {
@@ -49,6 +61,22 @@ export const App: React.FC = () => {
   const [topOverlay, setTopOverlay] = useState<TopBarOverlay>(null);
   const [isCustomOpen, setIsCustomOpen] = useState(false);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+  const [isRunnerOpen, setIsRunnerOpen] = useState(false);
+  const [runnerStatus, setRunnerStatus] = useState<RunnerStatus>({
+    running: false,
+    projectDir: null,
+    stack: null,
+    localUrl: null,
+    port: null,
+    tunnelUrl: null,
+    qrSvg: null,
+    logs: []
+  });
+  const [detectedProject, setDetectedProject] =
+    useState<DetectedProject | null>(null);
+  const [runnerLogs, setRunnerLogs] = useState<string[]>([]);
+  const [isRunnerBusy, setIsRunnerBusy] = useState(false);
+  const [isTunnelBusy, setIsTunnelBusy] = useState(false);
   const urlInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -85,7 +113,11 @@ export const App: React.FC = () => {
     allDevices.find((d) => d.id === activeDeviceId) ?? DEVICE_PRESETS[0];
 
   const hasOverlayOpen =
-    topOverlay !== null || isCustomOpen || isGalleryOpen || statusError !== null;
+    topOverlay !== null ||
+    isCustomOpen ||
+    isGalleryOpen ||
+    isRunnerOpen ||
+    statusError !== null;
 
   const handleNavigate = useCallback(async (nextUrl: string) => {
     setUrl(nextUrl);
@@ -242,6 +274,170 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    runnerGetStatus()
+      .then((st) => {
+        if (!active) return;
+        setRunnerStatus(st);
+        if (st.logs?.length) setRunnerLogs(st.logs);
+      })
+      .catch((err) => {
+        console.error("runner_get_status failed:", err);
+      });
+
+    let unlistenFn: (() => void) | null = null;
+    listenRunnerEvents((ev) => {
+      if (!active) return;
+      if (ev.event === "log") {
+        const line =
+          typeof ev.data === "string"
+            ? ev.data
+            : ev.data.line ?? ev.data.message ?? "";
+        if (line) {
+          setRunnerLogs((prev) => [...prev.slice(-499), line]);
+        }
+      } else if (ev.event === "port_detected") {
+        const { port, localUrl } = ev.data;
+        setRunnerStatus((prev) => ({
+          ...prev,
+          running: true,
+          port,
+          localUrl
+        }));
+        void handleNavigate(localUrl);
+      } else if (ev.event === "tunnel_ready") {
+        setRunnerStatus((prev) => ({
+          ...prev,
+          tunnelUrl: ev.data.publicUrl,
+          qrSvg: ev.data.qrSvg
+        }));
+      } else if (ev.event === "stopped") {
+        setRunnerStatus((prev) => ({
+          ...prev,
+          running: false,
+          port: null,
+          localUrl: null,
+          tunnelUrl: null,
+          qrSvg: null
+        }));
+      } else if (ev.event === "error") {
+        const msg =
+          typeof ev.data === "string"
+            ? ev.data
+            : ev.data.message ?? "Runner error";
+        setStatusError(msg);
+        setRunnerLogs((prev) => [...prev.slice(-499), `[error] ${msg}`]);
+      }
+    })
+      .then((fn) => {
+        unlistenFn = fn;
+      })
+      .catch((err) => {
+        console.error("listenRunnerEvents failed:", err);
+      });
+
+    return () => {
+      active = false;
+      unlistenFn?.();
+    };
+  }, [handleNavigate]);
+
+  const handlePickProjectDir = useCallback(async () => {
+    try {
+      const dir = await pickProjectDir();
+      if (!dir) return;
+      setRunnerStatus((prev) => ({ ...prev, projectDir: dir }));
+      const detected = await runnerDetectProject(dir);
+      setDetectedProject(detected);
+      setRunnerStatus((prev) => ({
+        ...prev,
+        projectDir: dir,
+        stack: detected.stack
+      }));
+    } catch (err) {
+      setStatusError(String(err));
+    }
+  }, []);
+
+  const handleStartProject = useCallback(async () => {
+    if (!runnerStatus.projectDir) return;
+    setIsRunnerBusy(true);
+    setStatusError(null);
+    try {
+      const next = await runnerStartProject(runnerStatus.projectDir);
+      setRunnerStatus(next);
+      if (next.localUrl) {
+        void handleNavigate(next.localUrl);
+      }
+    } catch (err) {
+      setStatusError(String(err));
+    } finally {
+      setIsRunnerBusy(false);
+    }
+  }, [runnerStatus.projectDir, handleNavigate]);
+
+  const handleStopProject = useCallback(async () => {
+    setIsRunnerBusy(true);
+    try {
+      await runnerStopProject();
+      setRunnerStatus((prev) => ({
+        ...prev,
+        running: false,
+        port: null,
+        localUrl: null,
+        tunnelUrl: null,
+        qrSvg: null
+      }));
+    } catch (err) {
+      setStatusError(String(err));
+    } finally {
+      setIsRunnerBusy(false);
+    }
+  }, []);
+
+  const handleRestartProject = useCallback(async () => {
+    await handleStopProject();
+    await handleStartProject();
+  }, [handleStopProject, handleStartProject]);
+
+  const handleStartTunnel = useCallback(
+    async (provider: Exclude<TunnelProvider, "none">) => {
+      if (!runnerStatus.port) return;
+      setIsTunnelBusy(true);
+      setStatusError(null);
+      try {
+        const res = await runnerStartTunnel(runnerStatus.port, provider);
+        setRunnerStatus((prev) => ({
+          ...prev,
+          tunnelUrl: res.publicUrl,
+          qrSvg: res.qrSvg
+        }));
+      } catch (err) {
+        setStatusError(String(err));
+      } finally {
+        setIsTunnelBusy(false);
+      }
+    },
+    [runnerStatus.port]
+  );
+
+  const handleStopTunnel = useCallback(async () => {
+    setIsTunnelBusy(true);
+    try {
+      await runnerStopTunnel();
+      setRunnerStatus((prev) => ({
+        ...prev,
+        tunnelUrl: null,
+        qrSvg: null
+      }));
+    } catch (err) {
+      setStatusError(String(err));
+    } finally {
+      setIsTunnelBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "l") {
@@ -293,13 +489,23 @@ export const App: React.FC = () => {
         onToggleGallery={() => {
           setTopOverlay(null);
           setIsCustomOpen(false);
+          setIsRunnerOpen(false);
           setIsGalleryOpen((prev) => !prev);
+        }}
+        isRunnerOpen={isRunnerOpen}
+        isRunnerRunning={runnerStatus.running}
+        onToggleRunner={() => {
+          setTopOverlay(null);
+          setIsCustomOpen(false);
+          setIsGalleryOpen(false);
+          setIsRunnerOpen((prev) => !prev);
         }}
         activeOverlay={topOverlay}
         onOverlayChange={(overlay) => {
           if (overlay !== null) {
             setIsCustomOpen(false);
             setIsGalleryOpen(false);
+            setIsRunnerOpen(false);
           }
           setTopOverlay(overlay);
         }}
@@ -322,6 +528,7 @@ export const App: React.FC = () => {
           if (open) {
             setTopOverlay(null);
             setIsGalleryOpen(false);
+            setIsRunnerOpen(false);
           }
           setIsCustomOpen(open);
         }}
@@ -357,6 +564,24 @@ export const App: React.FC = () => {
         onOpenFile={(path) => handleOpenPath(path, false)}
         onShowInFolder={(path) => handleOpenPath(path, true)}
         onDelete={handleDeleteCapture}
+      />
+
+      <RunnerDrawer
+        isOpen={isRunnerOpen}
+        onClose={() => setIsRunnerOpen(false)}
+        status={runnerStatus}
+        detected={detectedProject}
+        logs={runnerLogs}
+        isBusy={isRunnerBusy}
+        isTunnelBusy={isTunnelBusy}
+        onPickProjectDir={handlePickProjectDir}
+        onStartProject={handleStartProject}
+        onStopProject={handleStopProject}
+        onRestartProject={handleRestartProject}
+        onStartTunnel={handleStartTunnel}
+        onStopTunnel={handleStopTunnel}
+        onLoadLocalUrl={(localUrl) => void handleNavigate(localUrl)}
+        onClearLogs={() => setRunnerLogs([])}
       />
     </div>
   );

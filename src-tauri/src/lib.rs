@@ -1,8 +1,10 @@
+mod runner;
 mod sidecar;
 mod storage;
 mod webview_manager;
 
 use chrono::Utc;
+use runner::RunnerManager;
 use sidecar::SidecarManager;
 use std::path::PathBuf;
 use storage::{
@@ -232,6 +234,113 @@ fn delete_capture(app: AppHandle, id: String) -> Result<Vec<CaptureItem>, String
     remove_capture(&app, &id)
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn pick_project_dir(app: AppHandle) -> Result<Option<String>, String> {
+    let selected = app.dialog().file().blocking_pick_folder();
+    match selected {
+        Some(file_path) => {
+            let path_buf: PathBuf = file_path
+                .into_path()
+                .map_err(|e| format!("Invalid selected folder path: {e}"))?;
+            Ok(Some(path_buf.to_string_lossy().to_string()))
+        }
+        None => Ok(None),
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn runner_detect_project(
+    app: AppHandle,
+    runner: State<'_, RunnerManager>,
+    project_dir: String,
+) -> Result<serde_json::Value, String> {
+    runner
+        .request(
+            &app,
+            "detect_project",
+            serde_json::json!({ "projectDir": project_dir }),
+        )
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn runner_start_project(
+    app: AppHandle,
+    runner: State<'_, RunnerManager>,
+    project_dir: String,
+    port: Option<u16>,
+    tunnel_provider: Option<String>,
+) -> Result<serde_json::Value, String> {
+    runner
+        .request(
+            &app,
+            "start_project",
+            serde_json::json!({
+                "projectDir": project_dir,
+                "port": port,
+                "tunnelProvider": tunnel_provider,
+            }),
+        )
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn runner_stop_project(
+    app: AppHandle,
+    runner: State<'_, RunnerManager>,
+) -> Result<serde_json::Value, String> {
+    runner
+        .request(&app, "stop_project", serde_json::json!({}))
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn runner_start_tunnel(
+    app: AppHandle,
+    runner: State<'_, RunnerManager>,
+    port: u16,
+    provider: String,
+) -> Result<serde_json::Value, String> {
+    runner
+        .request(
+            &app,
+            "start_tunnel",
+            serde_json::json!({ "port": port, "provider": provider }),
+        )
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn runner_stop_tunnel(
+    app: AppHandle,
+    runner: State<'_, RunnerManager>,
+) -> Result<serde_json::Value, String> {
+    runner
+        .request(&app, "stop_tunnel", serde_json::json!({}))
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn runner_generate_qr(
+    app: AppHandle,
+    runner: State<'_, RunnerManager>,
+    url: String,
+) -> Result<serde_json::Value, String> {
+    runner
+        .request(&app, "generate_qr", serde_json::json!({ "url": url }))
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn runner_get_status(
+    app: AppHandle,
+    runner: State<'_, RunnerManager>,
+) -> Result<serde_json::Value, String> {
+    runner
+        .request(&app, "get_status", serde_json::json!({}))
+        .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -239,6 +348,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(ViewportState::default())
         .manage(SidecarManager::default())
+        .manage(RunnerManager::default())
         .invoke_handler(tauri::generate_handler![
             sync_viewport_webview,
             navigate_viewport,
@@ -255,12 +365,21 @@ pub fn run() {
             copy_image_to_clipboard,
             open_path,
             delete_capture,
+            pick_project_dir,
+            runner_detect_project,
+            runner_start_project,
+            runner_stop_project,
+            runner_start_tunnel,
+            runner_stop_tunnel,
+            runner_generate_qr,
+            runner_get_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             if let RunEvent::Exit = event {
                 app_handle.state::<SidecarManager>().shutdown();
+                app_handle.state::<RunnerManager>().shutdown();
             }
         });
 }

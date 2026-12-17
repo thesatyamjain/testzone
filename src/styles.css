@@ -1019,3 +1019,220 @@ textarea {
   gap: 6px;
   margin-top: 6px;
 }
+
+/* Runner */
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+}
+
+.runner-drawer {
+  width: 400px;
+}
+
+.runner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.runner-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+.runner-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.runner-section-head .popover-label {
+  margin-bottom: 0;
+}
+
+.runner-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.runner-status-pill .status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.runner-status-pill.is-running {
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #34d399;
+}
+
+.runner-status-pill.is-running .status-dot {
+  background: #34d399;
+}
+
+.stack-badge {
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--accent-muted);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.runner-cmd-preview {
+  padding: 5px 8px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.runner-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.runner-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.runner-action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-danger-outline {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--danger-muted);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: var(--danger);
+}
+
+.local-url-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.local-url-pill:hover {
+  background: var(--accent-muted);
+}
+
+.tunnel-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tunnel-controls .action-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tunnel-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.tunnel-url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tunnel-url-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.qr-preview-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: #ffffff;
+  border-radius: var(--radius-sm);
+  align-self: center;
+}
+
+.qr-preview-box svg {
+  width: 156px;
+  height: 156px;
+  display: block;
+}
+
+.runner-logs-section {
+  flex: 1;
+  min-height: 180px;
+}
+
+.runner-log-viewer {
+  flex: 1;
+  min-height: 140px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.runner-log-empty {
+  color: var(--text-muted);
+}
+
+.runner-log-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
