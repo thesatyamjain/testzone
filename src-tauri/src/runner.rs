@@ -10,7 +10,7 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{oneshot, Mutex};
 use tokio::task::JoinHandle;
 
-const RUNNER_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+const RUNNER_REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -263,7 +263,7 @@ impl RunnerManager {
             Ok(Ok(resp)) => resp,
             Ok(Err(_)) => return Err("Runner worker closed before responding".to_string()),
             Err(_) => {
-                if let Some(mut guard) = self.process.try_lock().ok() {
+                if let Some(guard) = self.process.try_lock().ok() {
                     if let Some(proc) = guard.as_ref() {
                         proc.pending.lock().await.remove(&req_id);
                     }
