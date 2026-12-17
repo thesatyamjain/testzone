@@ -1,0 +1,266 @@
+mod sidecar;
+mod storage;
+mod webview_manager;
+
+use chrono::Utc;
+use sidecar::SidecarManager;
+use std::path::PathBuf;
+use storage::{
+    add_history_entry, append_captures, copy_image_file_to_clipboard, load_app_data,
+    remove_capture, save_custom_devices_list, save_favorites_list, save_output_dir, AppData,
+    CaptureItem, DeviceProfile,
+};
+use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+use webview_manager::ViewportState;
+
+#[tauri::command(rename_all = "camelCase")]
+#[allow(clippy::too_many_arguments)]
+fn sync_viewport_webview(
+    app: AppHandle,
+    state: State<'_, ViewportState>,
+    url: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    device_width: u32,
+    device_height: u32,
+    dpr: f64,
+    user_agent: String,
+    has_touch: bool,
+    color_scheme: String,
+) -> Result<(), String> {
+    webview_manager::sync_viewport(
+        &app,
+        &state,
+        url,
+        x,
+        y,
+        width,
+        height,
+        device_width,
+        device_height,
+        dpr,
+        user_agent,
+        has_touch,
+        color_scheme,
+    )
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn navigate_viewport(
+    app: AppHandle,
+    state: State<'_, ViewportState>,
+    url: String,
+) -> Result<(), String> {
+    webview_manager::navigate(&app, &state, url)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn reload_viewport(app: AppHandle, hard: bool) -> Result<(), String> {
+    webview_manager::reload(&app, hard)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn go_back_viewport(app: AppHandle) -> Result<(), String> {
+    webview_manager::go_back(&app)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn go_forward_viewport(app: AppHandle) -> Result<(), String> {
+    webview_manager::go_forward(&app)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn set_viewport_visible(app: AppHandle, visible: bool) -> Result<(), String> {
+    webview_manager::set_visible(&app, visible)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn capture_screenshot(
+    app: AppHandle,
+    sidecar: State<'_, SidecarManager>,
+    url: String,
+    mode: String,
+    format: String,
+    bezel: bool,
+    color_scheme: String,
+    device: Option<DeviceProfile>,
+    presets: Option<Vec<DeviceProfile>>,
+) -> Result<Vec<CaptureItem>, String> {
+    let normalized_url = webview_manager::normalize_url(&url)?.to_string();
+    let app_data = load_app_data(&app)?;
+    let output_dir = app_data.settings.output_dir;
+    std::fs::create_dir_all(&output_dir)
+        .map_err(|e| format!("Failed to create output dir {output_dir}: {e}"))?;
+
+    let is_batch = mode == "batch";
+    let (action, payload) = if is_batch {
+        let devices = presets.unwrap_or_default();
+        (
+            "capture_batch",
+            serde_json::json!({
+                "url": normalized_url,
+                "format": format,
+                "bezel": bezel,
+                "colorScheme": color_scheme,
+                "outputDir": output_dir,
+                "devices": devices,
+            }),
+        )
+    } else {
+        let dev = device.ok_or_else(|| "Device profile is required for single capture".to_string())?;
+        (
+            "capture_single",
+            serde_json::json!({
+                "url": normalized_url,
+                "mode": mode,
+                "format": format,
+                "bezel": bezel,
+                "colorScheme": color_scheme,
+                "outputDir": output_dir,
+                "device": dev,
+            }),
+        )
+    };
+
+    let resp = sidecar.request(&app, action, payload).await?;
+    if !resp.ok {
+        return Err(resp
+            .error
+            .unwrap_or_else(|| "Unknown screenshot sidecar error".to_string()));
+    }
+
+    let now = Utc::now().to_rfc3339();
+    let new_items: Vec<CaptureItem> = resp
+        .files
+        .into_iter()
+        .map(|f| CaptureItem {
+            id: uuid::Uuid::new_v4().to_string(),
+            url: normalized_url.clone(),
+            device_name: f.device_name,
+            width: f.width,
+            height: f.height,
+            format: format.clone(),
+            mode: mode.clone(),
+            bezel,
+            color_scheme: color_scheme.clone(),
+            path: f.path,
+            created_at: now.clone(),
+        })
+        .collect();
+
+    append_captures(&app, &new_items)?;
+    Ok(new_items)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn get_app_data(app: AppHandle) -> Result<AppData, String> {
+    load_app_data(&app)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn save_favorites(app: AppHandle, favorites: Vec<String>) -> Result<Vec<String>, String> {
+    save_favorites_list(&app, favorites)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn add_history(app: AppHandle, url: String) -> Result<Vec<String>, String> {
+    add_history_entry(&app, url)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn save_custom_devices(
+    app: AppHandle,
+    custom_devices: Vec<DeviceProfile>,
+) -> Result<Vec<DeviceProfile>, String> {
+    save_custom_devices_list(&app, custom_devices)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn pick_output_dir(app: AppHandle) -> Result<Option<String>, String> {
+    let selected = app.dialog().file().blocking_pick_folder();
+    match selected {
+        Some(file_path) => {
+            let path_buf: PathBuf = file_path
+                .into_path()
+                .map_err(|e| format!("Invalid selected folder path: {e}"))?;
+            let path_str = path_buf.to_string_lossy().to_string();
+            save_output_dir(&app, path_str.clone())?;
+            Ok(Some(path_str))
+        }
+        None => Ok(None),
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn copy_image_to_clipboard(path: String) -> Result<(), String> {
+    copy_image_file_to_clipboard(&path)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn open_path(app: AppHandle, path: String, reveal: Option<bool>) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Path cannot be empty".to_string());
+    }
+    let target = std::path::Path::new(trimmed);
+    if target
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Parent directory traversal ('..') is not allowed".to_string());
+    }
+    if !target.exists() {
+        return Err(format!("Path does not exist: {trimmed}"));
+    }
+    if reveal.unwrap_or(false) {
+        app.opener()
+            .reveal_item_in_dir(target)
+            .map_err(|e| format!("Failed to reveal path: {e}"))
+    } else {
+        app.opener()
+            .open_path(trimmed, None::<&str>)
+            .map_err(|e| format!("Failed to open path: {e}"))
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn delete_capture(app: AppHandle, id: String) -> Result<Vec<CaptureItem>, String> {
+    remove_capture(&app, &id)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(ViewportState::default())
+        .manage(SidecarManager::default())
+        .invoke_handler(tauri::generate_handler![
+            sync_viewport_webview,
+            navigate_viewport,
+            reload_viewport,
+            go_back_viewport,
+            go_forward_viewport,
+            set_viewport_visible,
+            capture_screenshot,
+            get_app_data,
+            save_favorites,
+            add_history,
+            save_custom_devices,
+            pick_output_dir,
+            copy_image_to_clipboard,
+            open_path,
+            delete_capture,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            if let RunEvent::Exit = event {
+                app_handle.state::<SidecarManager>().shutdown();
+            }
+        });
+}
