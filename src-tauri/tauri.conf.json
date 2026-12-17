@@ -5,7 +5,7 @@
   "identifier": "com.viewportlab.app",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:5173",
+    "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
@@ -32,6 +32,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "resources": [
       "../sidecar/screenshot-worker.mjs",
       "../sidecar/runner-worker.mjs",
@@ -49,5 +50,13 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAyRDM3M0U5MDgyQzU2QzEKUldUQlZpd0k2WFBUQXNOR3JVUXIwS2Y2K0x1bCtrSVAySWdkQ2VUSEdnSXphdlZrUmdhMG9WdmUK",
+      "endpoints": [
+        "https://github.com/thesatyamjain/testzone/releases/latest/download/latest.json"
+      ]
+    }
   }
 }
