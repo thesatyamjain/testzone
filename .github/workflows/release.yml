@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -43,13 +45,42 @@ jobs:
         working-directory: sidecar
         run: npm ci --omit=dev
 
+      - name: Generate release notes
+        shell: bash
+        run: |
+          CURRENT_TAG="${{ github.ref_name }}"
+          PREV_TAG=$(git describe --tags --abbrev=0 --match "v*" "${CURRENT_TAG}^" 2>/dev/null || true)
+
+          if [ -n "$PREV_TAG" ]; then
+            CHANGES=$(git log --no-merges --pretty=format:"- %s (%h)" "${PREV_TAG}..${CURRENT_TAG}")
+          else
+            CHANGES=$(git log --no-merges -n 20 --pretty=format:"- %s (%h)" "$CURRENT_TAG")
+          fi
+
+          if [ -z "$CHANGES" ]; then
+            CHANGES="- Maintenance and build updates."
+          fi
+
+          {
+            echo "RELEASE_BODY<<EOF_RELEASE_BODY"
+            echo "## What's Changed"
+            echo ""
+            echo "$CHANGES"
+            echo ""
+            echo "## Windows Requirements"
+            echo ""
+            echo "- Run the downloaded \`.exe\` (NSIS) or \`.msi\` installer."
+            echo "- Node.js 20+ and Playwright Chromium (\`npx playwright install chromium\` in \`sidecar/\`) are required for screenshot capture."
+            echo "EOF_RELEASE_BODY"
+          } >> "$GITHUB_ENV"
+
       - name: Build and publish Tauri release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: v__VERSION__
+          tagName: ${{ github.ref_name }}
           releaseName: ViewportLab ${{ github.ref_name }}
-          releaseBody: "Windows release of ViewportLab. Requires Node.js + Playwright Chromium (`npx playwright install chromium` in sidecar) for screenshot capture."
+          releaseBody: ${{ env.RELEASE_BODY }}
           releaseDraft: false
           prerelease: false
