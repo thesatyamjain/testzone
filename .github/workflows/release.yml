@@ -2,17 +2,30 @@ name: Release
 
 on:
   push:
-    branches:
-      - main
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      version_type:
+        description: "Version bump type"
+        required: true
+        type: choice
+        default: "patch"
+        options:
+          - patch
+          - minor
+          - major
+      tag_name:
+        description: "Custom tag override (optional, e.g. v1.0.0)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
 jobs:
   tag:
+    name: Initialize Release Tag
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
@@ -26,37 +39,52 @@ jobs:
       - name: Resolve or create release tag
         id: resolve
         run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          BUMP_TYPE="${{ github.event.inputs.version_type }}"
+          CUSTOM_TAG="${{ github.event.inputs.tag_name }}"
 
-          EXISTING_TAG=$(git tag --points-at HEAD | grep -E '^v' | head -n 1 || true)
-          if [ -n "$EXISTING_TAG" ]; then
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-              echo "tag=$EXISTING_TAG" >> "$GITHUB_OUTPUT"
-            else
-              echo "HEAD already tagged ($EXISTING_TAG); skipping duplicate release."
-              echo "tag=" >> "$GITHUB_OUTPUT"
+          if [ -n "$CUSTOM_TAG" ]; then
+            TAG="$CUSTOM_TAG"
+            if [[ ! "$TAG" =~ ^v ]]; then
+              TAG="v$TAG"
             fi
-            exit 0
-          fi
+            echo "Using manual tag override: $TAG"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            LATEST=$(git tag -l "v*" --sort=-v:refname | head -n 1)
+            if [ -z "$LATEST" ]; then
+              case "$BUMP_TYPE" in
+                major) TAG="v1.0.0" ;;
+                minor|*) TAG="v0.1.0" ;;
+              esac
+              echo "No existing tags found. Starting initial tag at: $TAG"
+            else
+              RAW="${LATEST#v}"
+              MAJOR=$(echo "$RAW" | cut -d. -f1)
+              MINOR=$(echo "$RAW" | cut -d. -f2)
+              PATCH=$(echo "$RAW" | cut -d. -f3)
+              MAJOR=${MAJOR:-0}
+              MINOR=${MINOR:-0}
+              PATCH=${PATCH:-0}
 
-          LATEST=$(git tag -l "v*" --sort=-v:refname | head -n 1)
-          if [ -z "$LATEST" ]; then
-            NEXT_TAG="v0.1.0"
+              case "$BUMP_TYPE" in
+                major) TAG="v$((MAJOR + 1)).0.0" ;;
+                minor) TAG="v${MAJOR}.$((MINOR + 1)).0" ;;
+                patch|*) TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
+              esac
+              echo "Auto-incremented from $LATEST ($BUMP_TYPE) to: $TAG"
+            fi
           else
-            VERSION="${LATEST#v}"
-            IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
-            NEXT_TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+            TAG="${{ github.ref_name }}"
+            echo "Triggered by pushed tag: $TAG"
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "$NEXT_TAG"
-          git push origin "$NEXT_TAG"
+          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
 
-          echo "tag=$NEXT_TAG" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   release:
     needs: tag
